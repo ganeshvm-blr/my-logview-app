@@ -1,0 +1,8 @@
+# Binary builds
+*.exe
+*.dll
+
+# VS/build artifacts
+bin/
+obj/
+.vs/

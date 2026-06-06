@@ -1,0 +1,1985 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LogView - Client-Side Extractor & Log Viewer</title>
+  <style>
+    /* Design Tokens & Theme Variables */
+    :root {
+      --font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      
+      /* Jet Black Mode (Default) */
+      --bg-app: #000000;
+      --bg-panel: #000000;
+      --bg-header: #121212;
+      --bg-header-hover: #1e1e1e;
+      --border-color: #222222;
+      --border-table: #1a1a1a;
+      --text-main: #ffffff;
+      --text-muted: #888888;
+      
+      /* Severity Colors (OLED High Contrast) */
+      --color-debug: #666666;
+      --color-info: #00ff66;
+      --color-warn: #3399ff;
+      --color-error: #ff33ff;
+      
+      /* Accents */
+      --color-accent: #3399ff;
+      --color-selected: #222222;
+      --color-selected-text: #ffffff;
+      --color-shadow: rgba(0, 0, 0, 0.85);
+      
+      --toolbar-height: 40px;
+      --menu-height: 28px;
+      --status-height: 24px;
+    }
+
+    [data-theme="light"] {
+      /* Light Mode variables matching the user's desktop screenshot */
+      --bg-app: #f5f6f8;
+      --bg-panel: #ffffff;
+      --bg-header: #eaeaea;
+      --bg-header-hover: #dadada;
+      --border-color: #c0c0c0;
+      --border-table: #e0e0e0;
+      --text-main: #000000;
+      --text-muted: #555555;
+      
+      /* Severity Colors (Screenshot-matching) */
+      --color-debug: #444444;
+      --color-info: #00A800;
+      --color-warn: #0000FF;
+      --color-error: #FF00FF;
+      
+      /* Accents */
+      --color-accent: #0078D7;
+      --color-selected: #BEE2FD;
+      --color-selected-text: #000000;
+      --color-shadow: rgba(0, 0, 0, 0.15);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body, input, button, select, textarea {
+      font-family: var(--font-family);
+    }
+
+    body {
+      font-size: 12px;
+      background-color: var(--bg-app);
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Drop Overlay */
+    #drop-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 120, 215, 0.20);
+      backdrop-filter: blur(4px);
+      z-index: 9999;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      border: 4px dashed var(--color-accent);
+    }
+    
+    #drop-overlay.active {
+      display: flex;
+    }
+
+    .drop-message {
+      background: var(--bg-panel);
+      padding: 24px 48px;
+      border-radius: 8px;
+      box-shadow: 0 10px 25px var(--color-shadow);
+      font-size: 18px;
+      font-weight: bold;
+      color: var(--color-accent);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      animation: pulse 1.5s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.05); }
+    }
+
+    /* Menu Bar */
+    #menu-bar {
+      height: var(--menu-height);
+      background-color: var(--bg-header);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      z-index: 100;
+    }
+
+    .menu-item {
+      position: relative;
+      padding: 4px 12px;
+      cursor: pointer;
+      border-radius: 3px;
+    }
+
+    .menu-item:hover {
+      background-color: var(--bg-header-hover);
+    }
+
+    .dropdown-content {
+      display: none;
+      position: absolute;
+      top: 100%;
+      left: 0;
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 4px 8px var(--color-shadow);
+      min-width: 180px;
+      border-radius: 0 4px 4px 4px;
+      z-index: 200;
+    }
+
+    .menu-item:hover .dropdown-content {
+      display: block;
+    }
+
+    .dropdown-content a {
+      color: var(--text-main);
+      padding: 8px 12px;
+      text-decoration: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dropdown-content a:hover {
+      background-color: var(--color-accent);
+      color: white;
+    }
+    
+    .dropdown-divider {
+      height: 1px;
+      background-color: var(--border-color);
+      margin: 4px 0;
+    }
+
+    .menu-item.right-align {
+      margin-left: auto;
+    }
+
+    /* Toolbar Controls */
+    #toolbar {
+      height: var(--toolbar-height);
+      background-color: var(--bg-panel);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 16px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .toolbar-label {
+      font-weight: bold;
+      color: var(--text-muted);
+    }
+
+    .input-text {
+      background-color: var(--bg-app);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 4px 8px;
+      border-radius: 4px;
+      outline: none;
+      height: 26px;
+      font-size: 12px;
+    }
+
+    .input-text:focus {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 1px var(--color-accent);
+    }
+
+    .btn {
+      background-color: var(--bg-header);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      gap: 4px;
+      transition: background 0.15s;
+    }
+
+    .btn:hover {
+      background-color: var(--bg-header-hover);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-accent {
+      background-color: var(--color-accent);
+      border-color: var(--color-accent);
+      color: white;
+    }
+
+    .btn-accent:hover {
+      background-color: #005a9e;
+    }
+
+    /* Checkboxes */
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      font-weight: bold;
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    .checkbox-label:hover {
+      background-color: var(--bg-app);
+    }
+    
+    .checkbox-label.debug { color: var(--color-debug); }
+    .checkbox-label.info { color: var(--color-info); }
+    .checkbox-label.warn { color: var(--color-warn); }
+    .checkbox-label.error { color: var(--color-error); }
+
+    /* App Split Layout */
+    #app-container {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* File Sidebar */
+    #sidebar {
+      width: 200px;
+      border-right: 1px solid var(--border-color);
+      background-color: var(--bg-panel);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: width 0.2s;
+    }
+
+    #sidebar.collapsed {
+      width: 0px;
+      border-right: none;
+    }
+
+    .sidebar-header {
+      padding: 8px 12px;
+      background-color: var(--bg-header);
+      font-weight: bold;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .file-tree {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+
+    .file-item {
+      padding: 6px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .file-item:hover {
+      background-color: var(--bg-app);
+    }
+
+    .file-item.active {
+      background-color: var(--color-selected);
+      color: var(--color-selected-text);
+      font-weight: bold;
+    }
+
+    /* Main View Area */
+    #main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: var(--bg-panel);
+    }
+
+    /* Stats Dashboard */
+    #stats-dashboard {
+      background-color: var(--bg-app);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      animation: slideDown 0.2s ease-out;
+    }
+
+    #stats-dashboard.active {
+      display: flex;
+    }
+
+    @keyframes slideDown {
+      from { transform: translateY(-10%); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+    }
+
+    .stats-card {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      padding: 10px;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .stats-title {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-weight: bold;
+    }
+
+    .stats-val {
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    .stats-card.debug { border-left: 4px solid var(--color-debug); }
+    .stats-card.info { border-left: 4px solid var(--color-info); }
+    .stats-card.warn { border-left: 4px solid var(--color-warn); }
+    .stats-card.error { border-left: 4px solid var(--color-error); }
+
+    /* Timeline Chart */
+    .timeline-container {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      padding: 8px 12px;
+      height: 80px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .timeline-header {
+      font-size: 11px;
+      font-weight: bold;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .timeline-svg {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Grid Area */
+    #grid-container {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    /* Spreadsheet Grid Styles */
+    th {
+      position: sticky;
+      top: 0;
+      background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-header) 100%);
+      border-right: 1px solid var(--border-color);
+      border-bottom: 2px solid var(--border-color);
+      color: var(--text-main);
+      font-weight: bold;
+      text-align: left;
+      padding: 4px 6px;
+      z-index: 50;
+      cursor: col-resize;
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    th:hover {
+      background: var(--bg-header-hover);
+    }
+
+    td {
+      border-right: 1px solid var(--border-table);
+      border-bottom: 1px solid var(--border-table);
+      padding: 4px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: var(--font-family);
+      font-size: 11px;
+      vertical-align: middle;
+    }
+
+    tr {
+      height: 22px;
+    }
+
+    tr:hover {
+      background-color: var(--bg-app) !important;
+    }
+
+    tr.selected-row {
+      background-color: var(--color-selected) !important;
+      color: var(--color-selected-text) !important;
+    }
+
+    /* Row Color-coding according to severity */
+    tr.row-debug { color: var(--color-debug); }
+    tr.row-info { color: var(--color-info); }
+    tr.row-warning { color: var(--color-warn); }
+    tr.row-error { color: var(--color-error); }
+
+    /* Highlight matching search term */
+    mark {
+      background-color: #ffeb3b;
+      color: black;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
+
+    /* Fixed Column Width Classes */
+    .col-file { width: 100px; }
+    .col-line { width: 55px; text-align: right; }
+    .col-session { width: 55px; text-align: center; }
+    .col-date { width: 85px; }
+    .col-time { width: 100px; }
+    .col-severity { width: 80px; font-weight: bold; }
+    .col-process { width: 85px; }
+    .col-proc { width: 45px; }
+    .col-component { width: 110px; }
+    .col-message { width: auto; min-width: 400px; white-space: pre-wrap; word-break: break-all; }
+
+    /* Bottom Status Bar */
+    #status-bar {
+      height: var(--status-height);
+      background-color: var(--bg-header);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 11px;
+      color: var(--text-muted);
+      z-index: 100;
+    }
+
+    .status-section {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-badge {
+      background-color: var(--color-accent);
+      color: white;
+      padding: 1px 6px;
+      border-radius: 10px;
+      font-weight: bold;
+    }
+
+    /* Modal dialog style */
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.5);
+      z-index: 10000;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .modal.active {
+      display: flex;
+    }
+
+    .modal-content {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      width: 450px;
+      max-width: 90%;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: zoomIn 0.15s ease-out;
+    }
+
+    @keyframes zoomIn {
+      from { transform: scale(0.95); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+
+    .modal-header {
+      background-color: var(--bg-header);
+      padding: 12px 16px;
+      font-weight: bold;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .modal-close {
+      cursor: pointer;
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    .modal-close:hover {
+      color: var(--color-error);
+    }
+
+    .modal-body {
+      padding: 16px;
+      font-size: 12px;
+      line-height: 1.5;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .modal-footer {
+      padding: 12px 16px;
+      background-color: var(--bg-header);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    /* Loader */
+    .spinner {
+      border: 3px solid rgba(0, 120, 215, 0.1);
+      border-left-color: var(--color-accent);
+      border-radius: 50%;
+      width: 24px;
+      height: 24px;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Full-screen Drag Overlay -->
+  <div id="drop-overlay">
+    <div class="drop-message">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="17 8 12 3 7 8"></polyline>
+        <line x1="12" y1="3" x2="12" y2="15"></line>
+      </svg>
+      <span>Drop .tgz, .tar.gz, .tar, or .log files here</span>
+    </div>
+  </div>
+
+  <!-- Top Classic Menu Bar -->
+  <div id="menu-bar">
+    <div class="menu-item">
+      File
+      <div class="dropdown-content">
+        <a href="#" onclick="triggerFileInput()">Open File... <span style="font-size:10px;color:var(--text-muted)">Ctrl+O</span></a>
+        <a href="#" onclick="clearAllLogs()">Erase / Clear View</a>
+        <div class="dropdown-divider"></div>
+        <a href="#" onclick="exportLogs('csv')">Export to CSV</a>
+        <a href="#" onclick="exportLogs('json')">Export to JSON</a>
+      </div>
+    </div>
+    <div class="menu-item">
+      Search
+      <div class="dropdown-content">
+        <a href="#" onclick="focusSearch()">Find... <span style="font-size:10px;color:var(--text-muted)">Ctrl+F</span></a>
+        <a href="#" onclick="navigateSearch(1)">Next Match <span style="font-size:10px;color:var(--text-muted)">F3</span></a>
+        <a href="#" onclick="navigateSearch(-1)">Previous Match <span style="font-size:10px;color:var(--text-muted)">Shift+F3</span></a>
+      </div>
+    </div>
+    <div class="menu-item">
+      Filters
+      <div class="dropdown-content">
+        <a href="#" onclick="toggleSeverityMenu('DEBUG')">Toggle DEBUG</a>
+        <a href="#" onclick="toggleSeverityMenu('INFO')">Toggle INFO</a>
+        <a href="#" onclick="toggleSeverityMenu('WARNING')">Toggle WARNING</a>
+        <a href="#" onclick="toggleSeverityMenu('ERROR')">Toggle ERROR</a>
+        <div class="dropdown-divider"></div>
+        <a href="#" onclick="resetAllFilters()">Reset All Filters</a>
+      </div>
+    </div>
+    <div class="menu-item">
+      Stats
+      <div class="dropdown-content">
+        <a href="#" onclick="toggleStatsPanel(true)">Show Stats Panel</a>
+        <a href="#" onclick="toggleStatsPanel(false)">Hide Stats Panel</a>
+      </div>
+    </div>
+    <div class="menu-item">
+      Customize
+      <div class="dropdown-content">
+        <a href="#" onclick="toggleTheme()">Toggle Dark Mode</a>
+        <a href="#" onclick="toggleSidebar()">Toggle Sidebar</a>
+      </div>
+    </div>
+    <div class="menu-item">
+      Help
+      <div class="dropdown-content">
+        <a href="#" onclick="showModal('about-modal')">About LogView</a>
+      </div>
+    </div>
+
+    <!-- Theme Indicator Icon on Right (Default is Dark, show Sun to switch to Light) -->
+    <div class="menu-item right-align" onclick="toggleTheme()" title="Switch Theme">
+      <svg id="theme-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Hidden File Input -->
+  <input type="file" id="file-input" style="display: none;" accept=".tgz,.tar.gz,.tar,.log,.txt" onchange="handleFileSelect(event)">
+
+  <!-- Toolbar Panel -->
+  <div id="toolbar">
+    <!-- Navigation group -->
+    <div class="toolbar-group">
+      <button class="btn" onclick="goToPage('first')" title="First Page">&lt;&lt;</button>
+      <button class="btn" onclick="goToPage('prev')" title="Previous Page">&lt;</button>
+      <span class="toolbar-label">Page</span>
+      <input type="number" id="page-input" class="input-text" style="width: 50px; text-align: center;" value="1" min="1" onchange="handlePageInputChange(event)">
+      <span class="toolbar-label" id="total-pages">of 1</span>
+      <button class="btn" onclick="goToPage('next')" title="Next Page">&gt;</button>
+      <button class="btn" onclick="goToPage('last')" title="Last Page">&gt;&gt;</button>
+    </div>
+
+    <div class="toolbar-group">
+      <span class="toolbar-label">Rows:</span>
+      <select id="page-size" class="input-text" onchange="handlePageSizeChange(event)">
+        <option value="100">100</option>
+        <option value="500">500</option>
+        <option value="1000" selected>1000</option>
+        <option value="5000">5000</option>
+      </select>
+    </div>
+
+    <div style="width: 1px; background-color: var(--border-color); height: 20px;"></div>
+
+    <div class="toolbar-group">
+      <button class="btn" onclick="clearAllLogs()" style="border-color: var(--color-error); color: var(--color-error); font-weight: bold;" title="Clear and Reset Viewer">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:3px; vertical-align: middle;">
+          <polyline points="3 6 5 6 21 6"></polyline>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </svg>
+        Erase
+      </button>
+    </div>
+
+    <div style="width: 1px; background-color: var(--border-color); height: 20px;"></div>
+
+    <!-- Filter Checkboxes -->
+    <div class="toolbar-group">
+      <span class="toolbar-label">Show Levels:</span>
+      <label class="checkbox-label debug"><input type="checkbox" id="chk-debug" checked onchange="applyFilters()"> DEBUG</label>
+      <label class="checkbox-label info"><input type="checkbox" id="chk-info" checked onchange="applyFilters()"> INFO</label>
+      <label class="checkbox-label warn"><input type="checkbox" id="chk-warn" checked onchange="applyFilters()"> WARNING</label>
+      <label class="checkbox-label error"><input type="checkbox" id="chk-error" checked onchange="applyFilters()"> ERROR</label>
+    </div>
+
+    <div style="width: 1px; background-color: var(--border-color); height: 20px;"></div>
+
+    <!-- Quick Search -->
+    <div class="toolbar-group" style="flex: 1; min-width: 200px;">
+      <span class="toolbar-label">Search:</span>
+      <input type="text" id="search-input" class="input-text" style="flex: 1;" placeholder="Search message content..." oninput="handleSearch(event)">
+      <label class="checkbox-label" title="Use Regular Expression"><input type="checkbox" id="chk-regex" onchange="applyFilters()"> Regex</label>
+      <span id="search-count" style="font-size:11px;color:var(--text-muted)"></span>
+    </div>
+  </div>
+
+  <!-- Main Area -->
+  <div id="app-container">
+    
+    <!-- Sidebar (Files list) -->
+    <div id="sidebar">
+      <div class="sidebar-header">
+        <span>Archive Files</span>
+        <button class="btn" style="height:18px; width:18px; padding:0;" onclick="toggleSidebar()" title="Collapse Sidebar">&times;</button>
+      </div>
+      <div class="file-tree" id="file-list">
+        <div class="file-item active" onclick="selectFile('all')">📁 Combined Timeline</div>
+        <div style="padding:12px; color:var(--text-muted); text-align:center;">Drag a file to start</div>
+      </div>
+    </div>
+
+    <!-- Main Content Grid -->
+    <div id="main-content">
+      
+      <!-- Collapsible Statistics Panel -->
+      <div id="stats-dashboard">
+        <div class="stats-row">
+          <div class="stats-card debug">
+            <span class="stats-title">Debug Logs</span>
+            <span class="stats-val" id="stat-debug">0</span>
+          </div>
+          <div class="stats-card info">
+            <span class="stats-title">Info Logs</span>
+            <span class="stats-val" id="stat-info">0</span>
+          </div>
+          <div class="stats-card warn">
+            <span class="stats-title">Warning Logs</span>
+            <span class="stats-val" id="stat-warn">0</span>
+          </div>
+          <div class="stats-card error">
+            <span class="stats-title">Error Logs</span>
+            <span class="stats-val" id="stat-error">0</span>
+          </div>
+        </div>
+        <div class="timeline-container">
+          <div class="timeline-header">Timeline Activity Histogram</div>
+          <svg class="timeline-svg" id="timeline-chart"></svg>
+        </div>
+      </div>
+
+      <!-- Log Table -->
+      <div id="grid-container">
+        <table id="log-table">
+          <thead>
+            <tr>
+              <th class="col-file" onclick="handleSort('file')">File</th>
+              <th class="col-line" onclick="handleSort('lineNum')">Line</th>
+              <th class="col-session" onclick="handleSort('session')">Session</th>
+              <th class="col-date" onclick="handleSort('date')">Date</th>
+              <th class="col-time" onclick="handleSort('time')">Time</th>
+              <th class="col-severity" onclick="handleSort('severity')">Severity</th>
+              <th class="col-process" onclick="handleSort('process')">Process</th>
+              <th class="col-proc" onclick="handleSort('proc')">Proc</th>
+              <th class="col-component" onclick="handleSort('component')">Component</th>
+              <th class="col-message" onclick="handleSort('message')">Message</th>
+            </tr>
+          </thead>
+          <tbody id="log-tbody">
+            <tr onclick="triggerFileInput()" style="cursor: pointer;" title="Click to open file browser">
+              <td colspan="10" style="text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px;">
+                <div style="display:flex; flex-direction:column; align-items:center; gap: 12px;">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+                    <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+                  </svg>
+                  <span>Drag and drop a .tgz file here, or click this area to select a file manually.</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Status Bar -->
+  <div id="status-bar">
+    <div class="status-section">
+      <span id="status-count">0 log entries</span>
+      <span style="color:var(--border-color)">|</span>
+      <span id="status-source">No archive loaded</span>
+    </div>
+    <div class="status-section">
+      <div id="status-loader" style="display: none;" class="spinner"></div>
+      <span id="status-message">Ready</span>
+      <span style="color:var(--border-color)">|</span>
+      <span id="status-filter-state">No Filters Active</span>
+    </div>
+  </div>
+
+  <!-- About Modal -->
+  <div class="modal" id="about-modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <span>About LogView</span>
+        <span class="modal-close" onclick="closeModal('about-modal')">&times;</span>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin-bottom:16px;">
+          <h3 style="font-size:16px; color:var(--color-accent)">LogView Extractor & Viewer</h3>
+          <p style="color:var(--text-muted)">Version 1.0.0 (Client-Side HTML App)</p>
+        </div>
+        <p style="margin-bottom:8px;">This application is a lightweight, zero-dependency log file browser. It parses and displays extracted log content entirely in the browser, matching the desktop interface style.</p>
+        <p style="margin-bottom:8px;"><strong>Key Technologies:</strong></p>
+        <ul style="margin-left: 20px; margin-bottom: 8px;">
+          <li>Native Web <code>DecompressionStream</code> API (for instant gzip decompression).</li>
+          <li>Custom browser Tar archive reader (handles GNU type 'L' headers).</li>
+          <li>In-Memory text parser supporting Syslog, Polycom, and Android Logcat formats.</li>
+        </ul>
+        <p>No log data is sent to external servers; your privacy is fully protected.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-accent" onclick="closeModal('about-modal')">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Script Logic -->
+  <script>
+    // Global State
+    let allLogEntries = [];     // Raw list of parsed logs from all files
+    let filteredEntries = [];   // List after filtering and searching
+    let currentSelectedFile = 'all'; // 'all' or specific filename
+    let filesList = [];         // List of file objects: { name, contentText, entries }
+    let selectedRowIndex = -1;  // Selected row index on current page
+
+    // Sorting
+    let sortColumn = '';
+    let sortAscending = true;
+
+    // Pagination
+    let currentPage = 1;
+    let pageSize = 1000;
+
+    // Search Debouncer
+    let searchTimeout;
+
+    // Initialization
+    document.addEventListener('DOMContentLoaded', () => {
+      setupDragAndDrop();
+      setupKeyboardShortcuts();
+      
+      // Auto-detect theme preference
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        // Default to dark mode if browser prefers it
+        // document.body.setAttribute('data-theme', 'dark');
+      }
+    });
+
+    // Theme Toggle (Default is Dark, option to toggle to Light)
+    function toggleTheme() {
+      const isLight = document.body.getAttribute('data-theme') === 'light';
+      if (isLight) {
+        document.body.removeAttribute('data-theme');
+        document.getElementById('theme-icon').innerHTML = `<circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>`; // Sun icon
+      } else {
+        document.body.setAttribute('data-theme', 'light');
+        document.getElementById('theme-icon').innerHTML = `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>`; // Moon icon
+      }
+    }
+
+    // Toggle Sidebar
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      sidebar.classList.toggle('collapsed');
+    }
+
+    // Modal controls
+    function showModal(id) {
+      document.getElementById(id).classList.add('active');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+
+    // Keyboard Shortcuts
+    function setupKeyboardShortcuts() {
+      window.addEventListener('keydown', (e) => {
+        // Ctrl+O Open File
+        if (e.ctrlKey && e.key.toLowerCase() === 'o') {
+          e.preventDefault();
+          triggerFileInput();
+        }
+        // Ctrl+F Focus Search
+        if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+          e.preventDefault();
+          focusSearch();
+        }
+        // F3 Search Next
+        if (e.key === 'F3') {
+          e.preventDefault();
+          navigateSearch(e.shiftKey ? -1 : 1);
+        }
+      });
+    }
+
+    function triggerFileInput() {
+      document.getElementById('file-input').click();
+    }
+
+    function focusSearch() {
+      const input = document.getElementById('search-input');
+      input.focus();
+      input.select();
+    }
+
+    // Drag and Drop Handling
+    function setupDragAndDrop() {
+      const overlay = document.getElementById('drop-overlay');
+      let dragCounter = 0;
+
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragCounter++;
+        overlay.style.display = 'flex';
+      });
+
+      window.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+
+      window.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragCounter--;
+        if (dragCounter <= 0) {
+          dragCounter = 0;
+          overlay.style.display = 'none';
+        }
+      });
+
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragCounter = 0;
+        overlay.style.display = 'none';
+        
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          processInputFile(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    function handleFileSelect(e) {
+      if (e.target.files && e.target.files.length > 0) {
+        processInputFile(e.target.files[0]);
+      }
+    }
+
+    // Gzip Decompression & Tar Parser
+    async function processInputFile(file) {
+      showLoading(true, "Reading file...");
+      document.getElementById('status-source').innerText = file.name;
+      
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        const headerBytes = new Uint8Array(arrayBuffer.slice(0, 2));
+        
+        let tarBytes;
+        // Check magic bytes for GZIP (1f 8b)
+        if (headerBytes[0] === 0x1f && headerBytes[1] === 0x8b) {
+          showLoading(true, "Decompressing GZIP archive...");
+          tarBytes = await decompressGzip(arrayBuffer);
+        } else {
+          tarBytes = new Uint8Array(arrayBuffer);
+        }
+        
+        showLoading(true, "Extracting TAR contents...");
+        const files = extractTar(tarBytes);
+        
+        if (files.length === 0) {
+          // Check if this was a raw text/log file (not a TAR)
+          // Fix: negate isBinary since a text log will return false for isBinary.
+          const isText = file.name.endsWith('.log') || file.name.endsWith('.txt') || !isBinary(new Uint8Array(arrayBuffer).subarray(0, 50));
+          if (isText) {
+            // Treat the file itself as a single log file
+            const decoder = new TextDecoder('utf-8');
+            const textContent = decoder.decode(new Uint8Array(arrayBuffer));
+            files.push({
+              name: file.name,
+              size: file.size,
+              content: new Uint8Array(arrayBuffer),
+              text: textContent
+            });
+          } else {
+            throw new Error("No readable text files found in the archive.");
+          }
+        }
+        
+        showLoading(true, "Parsing log entries...");
+        await parseExtractedFiles(files);
+        showLoading(false, "Open Done");
+        
+      } catch (err) {
+        console.error(err);
+        showLoading(false, "Error occurred");
+        
+        // Render error visually in the table instead of an alert
+        const tbody = document.getElementById('log-tbody');
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="10" style="text-align: center; padding: 40px; color: var(--color-error); font-size: 14px; font-weight: bold;">
+              <div style="display:flex; flex-direction:column; align-items:center; gap: 12px;">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"></polygon>
+                  <line x1="12" y1="8" x2="12" y2="12"></line>
+                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <span>Failed to load: ${err.message}</span>
+                <button class="btn btn-accent" onclick="triggerFileInput()" style="margin-top: 10px;">Select File Manually</button>
+              </div>
+            </td>
+          </tr>
+        `;
+        document.getElementById('status-source').innerText = "Load failed";
+      }
+    }
+
+    function isBinary(bytes) {
+      for (let i = 0; i < bytes.length; i++) {
+        if (bytes[i] === 0) return true; // Null byte indicates binary
+      }
+      return false;
+    }
+
+    async function decompressGzip(arrayBuffer) {
+      const blob = new Blob([arrayBuffer]);
+      const ds = new DecompressionStream('gzip');
+      const reader = blob.stream().pipeThrough(ds).getReader();
+      const chunks = [];
+      let totalLength = 0;
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        totalLength += value.length;
+      }
+      
+      const result = new Uint8Array(totalLength);
+      let offset = 0;
+      for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return result;
+    }
+
+    function extractTar(tarBytes) {
+      const files = [];
+      let offset = 0;
+      let nextFilename = null;
+      
+      while (offset + 512 <= tarBytes.length) {
+        const headerBlock = tarBytes.subarray(offset, offset + 512);
+        
+        // Check for empty block
+        let isAllNulls = true;
+        for (let i = 0; i < 512; i++) {
+          if (headerBlock[i] !== 0) {
+            isAllNulls = false;
+            break;
+          }
+        }
+        
+        if (isAllNulls) {
+          offset += 512;
+          continue;
+        }
+        
+        // File Name
+        let nameBytes = headerBlock.subarray(0, 100);
+        let nameLen = 0;
+        while (nameLen < 100 && nameBytes[nameLen] !== 0) nameLen++;
+        let name = new TextDecoder('utf-8').decode(nameBytes.subarray(0, nameLen));
+        
+        // File Size
+        let sizeBytes = headerBlock.subarray(124, 136);
+        let sizeLen = 0;
+        while (sizeLen < 12 && sizeBytes[sizeLen] !== 0) sizeLen++;
+        let sizeStr = new TextDecoder('utf-8').decode(sizeBytes.subarray(0, sizeLen)).trim();
+        let size = parseInt(sizeStr, 8);
+        if (isNaN(size)) size = 0;
+        
+        // Type flag
+        const typeflag = String.fromCharCode(headerBlock[156]);
+        
+        // Name Prefix
+        let prefixBytes = headerBlock.subarray(345, 500);
+        let prefixLen = 0;
+        while (prefixLen < 155 && prefixBytes[prefixLen] !== 0) prefixLen++;
+        let prefix = new TextDecoder('utf-8').decode(prefixBytes.subarray(0, prefixLen));
+        
+        let fullName = name;
+        if (prefix) {
+          fullName = prefix + '/' + name;
+        }
+        
+        offset += 512;
+        
+        if (offset + size > tarBytes.length) {
+          break; // Safeguard out of bounds
+        }
+        
+        const dataSizePadded = Math.ceil(size / 512) * 512;
+        
+        // GNU Long name flag 'L'
+        if (typeflag === 'L') {
+          const nameData = tarBytes.subarray(offset, offset + size);
+          let nameDataLen = 0;
+          while (nameDataLen < size && nameData[nameDataLen] !== 0) nameDataLen++;
+          nextFilename = new TextDecoder('utf-8').decode(nameData.subarray(0, nameDataLen));
+        } else if (typeflag === '0' || typeflag === '\0' || typeflag === '' || typeflag === '2') {
+          // Regular file (or hard link treated as file)
+          const fileContent = tarBytes.subarray(offset, offset + size);
+          const finalName = nextFilename || fullName;
+          nextFilename = null;
+          
+          files.push({
+            name: finalName,
+            size: size,
+            content: fileContent
+          });
+        }
+        
+        offset += dataSizePadded;
+      }
+      
+      return files;
+    }
+
+    // Log Parsing Engine
+    async function parseExtractedFiles(files) {
+      filesList = [];
+      allLogEntries = [];
+      
+      const textDecoder = new TextDecoder('utf-8');
+      
+      for (const file of files) {
+        // Enforce file extension checks
+        const isLogExt = file.name.endsWith('.log') || file.name.endsWith('.txt') || file.name.includes('messages') || file.name.includes('logcat');
+        if (!isLogExt) continue;
+        if (file.size === 0) continue;
+        
+        // Check for binary bytes
+        const sample = file.content.subarray(0, 100);
+        if (isBinary(sample)) continue;
+        
+        let text;
+        try {
+          text = file.text || textDecoder.decode(file.content);
+        } catch (e) {
+          continue; // Decoding failed
+        }
+        
+        // Parse this specific log file
+        const entries = parseLogContent(file.name, text);
+        if (entries.length === 0) continue;
+        
+        filesList.push({
+          name: file.name,
+          size: file.size,
+          entries: entries
+        });
+        
+        // Only push to Combined Timeline if the entry has a date or time
+        // This filters out parameter dumps and config files from polluting the chronological timeline.
+        for (let j = 0; j < entries.length; j++) {
+          const entry = entries[j];
+          if (entry.date || entry.time) {
+            allLogEntries.push(entry);
+          }
+        }
+      }
+      
+      // Sort all log entries chronologically by default
+      allLogEntries.sort(compareEntries);
+      
+      // Update UI File Sidebar
+      updateSidebarUI();
+      
+      // Select Unified Timeline by default
+      selectFile('all');
+    }
+
+    function parseLogContent(filename, textContent) {
+      const lines = textContent.split(/\r?\n/);
+      const parsedEntries = [];
+      
+      let lastDate = "";
+      let lastTime = "";
+      
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue; // Skip blank lines
+        
+        let entry = {
+          file: filename.split('/').pop(), // Basename
+          lineNum: i + 1,
+          session: "0",
+          date: "",
+          time: "",
+          severity: "INFO",
+          process: "",
+          proc: "",
+          component: "",
+          message: line
+        };
+        
+        // Parse Strategy 1: Polycom/Syslog styled (Date + Time + Level + Process: Component: Message)
+        // 2026-06-02 17:46:10.275 DEBUG SMan: SrcMan: SendMessage...
+        const matchPolycom = line.match(/^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2}(?:\.\d{3})?)\s+([A-Z]+)\s+(.+)$/);
+        if (matchPolycom) {
+          entry.date = matchPolycom[1];
+          entry.time = matchPolycom[2];
+          entry.severity = mapSeverity(matchPolycom[3]);
+          
+          lastDate = entry.date;
+          lastTime = entry.time;
+          
+          const rest = matchPolycom[4];
+          const firstColon = rest.indexOf(': ');
+          if (firstColon !== -1) {
+            entry.process = rest.substring(0, firstColon).trim();
+            const afterProcess = rest.substring(firstColon + 2);
+            
+            const secondColon = afterProcess.indexOf(': ');
+            // Components are typically single short words, ensure it is brief and has no spaces
+            if (secondColon !== -1 && secondColon < 45) {
+              entry.component = afterProcess.substring(0, secondColon).trim();
+              entry.message = afterProcess.substring(secondColon + 2);
+            } else {
+              entry.component = "";
+              entry.message = afterProcess;
+            }
+          } else {
+            entry.process = "";
+            entry.message = rest;
+          }
+          parsedEntries.push(entry);
+          continue;
+        }
+        
+        // Parse Strategy 2: Android Logcat
+        // 06-02 17:46:11.084  1234  5678 D Component: Message
+        const matchLogcat = line.match(/^(\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)\s+(\d+)\s+([A-Z])\s+([^:]+):\s*(.*)$/);
+        if (matchLogcat) {
+          entry.date = "2026-" + matchLogcat[1]; // Estimate year
+          entry.time = matchLogcat[2];
+          entry.severity = mapSeverityLetter(matchLogcat[5]);
+          entry.process = "logcat";
+          entry.proc = matchLogcat[3];
+          entry.component = matchLogcat[6].trim();
+          entry.message = matchLogcat[7];
+          
+          lastDate = entry.date;
+          lastTime = entry.time;
+          
+          parsedEntries.push(entry);
+          continue;
+        }
+
+        // Parse Strategy 3: Standard Linux Syslog
+        // Jun  7 02:04:27 process[123]: message
+        const matchSyslog = line.match(/^([A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+([\w\.\-]+)(?:\[(\d+)\])?:\s*(.*)$/);
+        if (matchSyslog) {
+          entry.date = matchSyslog[1]; // Textual date
+          entry.time = "";
+          entry.process = matchSyslog[2];
+          entry.proc = matchSyslog[3] || "";
+          entry.message = matchSyslog[4];
+          entry.severity = inferSeverity(entry.message);
+          
+          parsedEntries.push(entry);
+          continue;
+        }
+        
+        // Parse Strategy 4: Fallback for unstructured lines (stack traces, multiline contents)
+        entry.date = lastDate;
+        entry.time = lastTime;
+        entry.severity = inferSeverity(line);
+        entry.message = line;
+        
+        parsedEntries.push(entry);
+      }
+      
+      return parsedEntries;
+    }
+
+    function mapSeverity(sev) {
+      sev = sev.toUpperCase();
+      if (sev === 'WARN') return 'WARNING';
+      if (sev === 'ERR') return 'ERROR';
+      if (sev === 'FATAL') return 'ERROR';
+      if (sev === 'CRIT') return 'ERROR';
+      if (sev === 'EMERG') return 'ERROR';
+      if (sev === 'VERB') return 'DEBUG';
+      if (sev === 'TRACE') return 'DEBUG';
+      return sev; // INFO, DEBUG, WARNING, ERROR
+    }
+
+    function mapSeverityLetter(letter) {
+      switch (letter) {
+        case 'D': return 'DEBUG';
+        case 'I': return 'INFO';
+        case 'W': return 'WARNING';
+        case 'E': return 'ERROR';
+        case 'F': return 'ERROR';
+        case 'V': return 'DEBUG';
+        default: return 'INFO';
+      }
+    }
+
+    function inferSeverity(text) {
+      const lower = text.toLowerCase();
+      if (lower.includes('error') || lower.includes('fail') || lower.includes('exception') || lower.includes('critical') || lower.includes('denied')) {
+        return 'ERROR';
+      }
+      if (lower.includes('warning') || lower.includes('warn')) {
+        return 'WARNING';
+      }
+      if (lower.includes('debug') || lower.includes('trace')) {
+        return 'DEBUG';
+      }
+      return 'INFO';
+    }
+
+    function compareEntries(a, b) {
+      if (a.date && b.date) {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+      }
+      if (a.time && b.time) {
+        if (a.time !== b.time) return a.time.localeCompare(b.time);
+      }
+      if (a.file !== b.file) return a.file.localeCompare(b.file);
+      return a.lineNum - b.lineNum;
+    }
+
+    // UI Updates
+    function updateSidebarUI() {
+      const listEl = document.getElementById('file-list');
+      
+      let html = `<div class="file-item ${currentSelectedFile === 'all' ? 'active' : ''}" onclick="selectFile('all')">📁 Combined Timeline</div>`;
+      
+      filesList.forEach(file => {
+        const basename = file.name.split('/').pop();
+        const activeClass = currentSelectedFile === file.name ? 'active' : '';
+        html += `<div class="file-item ${activeClass}" onclick="selectFile('${file.name}')" title="${file.name}">📄 ${basename} (${file.entries.length})</div>`;
+      });
+      
+      listEl.innerHTML = html;
+    }
+
+    function selectFile(filename) {
+      currentSelectedFile = filename;
+      currentPage = 1;
+      
+      const fileItems = document.querySelectorAll('.file-item');
+      fileItems.forEach(item => item.classList.remove('active'));
+      
+      updateSidebarUI();
+      applyFilters();
+    }
+
+    // Filter, Search, and Pagination Core
+    function applyFilters() {
+      // 1. Filter by current file selection
+      let data = [];
+      if (currentSelectedFile === 'all') {
+        // Use slice() instead of spread operator to avoid call stack limits on large logs
+        data = allLogEntries.slice();
+      } else {
+        const fileObj = filesList.find(f => f.name === currentSelectedFile);
+        data = fileObj ? fileObj.entries.slice() : [];
+      }
+      
+      // 2. Filter by Severity Level checkboxes
+      const showDebug = document.getElementById('chk-debug').checked;
+      const showInfo = document.getElementById('chk-info').checked;
+      const showWarn = document.getElementById('chk-warn').checked;
+      const showError = document.getElementById('chk-error').checked;
+      
+      data = data.filter(entry => {
+        if (entry.severity === 'DEBUG' && !showDebug) return false;
+        if (entry.severity === 'INFO' && !showInfo) return false;
+        if (entry.severity === 'WARNING' && !showWarn) return false;
+        if (entry.severity === 'ERROR' && !showError) return false;
+        return true;
+      });
+      
+      // Update Filter State indicator in status bar
+      const filterActive = !showDebug || !showInfo || !showWarn || !showError;
+      
+      // 3. Search query filter
+      const searchQuery = document.getElementById('search-input').value.trim();
+      const isRegex = document.getElementById('chk-regex').checked;
+      
+      if (searchQuery) {
+        document.getElementById('search-count').innerText = "Searching...";
+        
+        try {
+          if (isRegex) {
+            const regex = new RegExp(searchQuery, 'i');
+            data = data.filter(entry => regex.test(entry.message));
+          } else {
+            const queryLower = searchQuery.toLowerCase();
+            data = data.filter(entry => entry.message.toLowerCase().includes(queryLower));
+          }
+          document.getElementById('search-count').innerText = `${data.length} matches`;
+        } catch (err) {
+          document.getElementById('search-count').innerText = "Invalid Regex";
+        }
+      } else {
+        document.getElementById('search-count').innerText = "";
+      }
+      
+      filteredEntries = data;
+      
+      // Sort if sorting active
+      if (sortColumn) {
+        sortData();
+      }
+      
+      // Update Filter indicator text
+      const filterText = (filterActive || searchQuery) ? "Filters Enabled" : "No Filters";
+      document.getElementById('status-filter-state').innerText = filterText;
+      
+      // Update counts and timeline
+      updateStats();
+      
+      // Reset Page
+      updatePaginationControls();
+      renderGrid();
+    }
+
+    function updateStats() {
+      // Counts
+      let debugCount = 0;
+      let infoCount = 0;
+      let warnCount = 0;
+      let errorCount = 0;
+      
+      filteredEntries.forEach(entry => {
+        if (entry.severity === 'DEBUG') debugCount++;
+        else if (entry.severity === 'INFO') infoCount++;
+        else if (entry.severity === 'WARNING') warnCount++;
+        else if (entry.severity === 'ERROR') errorCount++;
+      });
+      
+      document.getElementById('stat-debug').innerText = debugCount.toLocaleString();
+      document.getElementById('stat-info').innerText = infoCount.toLocaleString();
+      document.getElementById('stat-warn').innerText = warnCount.toLocaleString();
+      document.getElementById('stat-error').innerText = errorCount.toLocaleString();
+      document.getElementById('status-count').innerText = `${filteredEntries.length.toLocaleString()} log entries`;
+      
+      // Timeline Histogram SVG Rendering
+      renderTimelineChart();
+    }
+
+    function renderTimelineChart() {
+      const svg = document.getElementById('timeline-chart');
+      svg.innerHTML = '';
+      
+      if (filteredEntries.length === 0) return;
+      
+      // Extract valid timestamp values
+      const times = [];
+      filteredEntries.forEach(e => {
+        if (e.date && e.time) {
+          // Normalise time string standardly
+          const timeStr = (e.date.includes('20') ? e.date : '2026-06-02') + 'T' + e.time.substring(0, 8);
+          const timestamp = Date.parse(timeStr);
+          if (!isNaN(timestamp)) {
+            times.push(timestamp);
+          }
+        }
+      });
+      
+      if (times.length < 2) return;
+      
+      // Build 35 buckets across the span
+      let min = times[0];
+      let max = times[0];
+      for (let i = 1; i < times.length; i++) {
+        if (times[i] < min) min = times[i];
+        if (times[i] > max) max = times[i];
+      }
+      const span = max - min;
+      if (span === 0) return;
+      
+      const bucketCount = 40;
+      const buckets = new Array(bucketCount).fill(0);
+      const bucketSize = span / bucketCount;
+      
+      times.forEach(t => {
+        const bucketIdx = Math.min(Math.floor((t - min) / bucketSize), bucketCount - 1);
+        buckets[bucketIdx]++;
+      });
+      
+      const maxCount = Math.max(...buckets);
+      if (maxCount === 0) return;
+      
+      const rect = svg.getBoundingClientRect();
+      const width = rect.width || 800;
+      const height = rect.height || 60;
+      
+      let pathData = `M 0 ${height}`;
+      const step = width / (bucketCount - 1);
+      
+      for (let i = 0; i < bucketCount; i++) {
+        const x = i * step;
+        const y = height - (buckets[i] / maxCount) * (height - 10);
+        pathData += ` L ${x} ${y}`;
+      }
+      pathData += ` L ${width} ${height} Z`;
+      
+      // Draw area
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', pathData);
+      path.setAttribute('fill', 'rgba(0, 120, 215, 0.15)');
+      path.setAttribute('stroke', 'var(--color-accent)');
+      path.setAttribute('stroke-width', '1.5');
+      svg.appendChild(path);
+      
+      // Draw grid points
+      for (let i = 0; i < bucketCount; i++) {
+        const x = i * step;
+        const y = height - (buckets[i] / maxCount) * (height - 10);
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', x);
+        circle.setAttribute('cy', y);
+        circle.setAttribute('r', '2.5');
+        circle.setAttribute('fill', 'var(--color-accent)');
+        circle.style.opacity = '0';
+        circle.style.cursor = 'pointer';
+        
+        // Add hover effect
+        circle.addEventListener('mouseover', () => {
+          circle.style.opacity = '1';
+          circle.setAttribute('r', '4');
+          const date = new Date(min + i * bucketSize);
+          document.getElementById('status-message').innerText = `Time: ${date.toLocaleTimeString()} | Count: ${buckets[i]} entries`;
+        });
+        circle.addEventListener('mouseout', () => {
+          circle.style.opacity = '0';
+          circle.setAttribute('r', '2.5');
+          document.getElementById('status-message').innerText = "Ready";
+        });
+        
+        svg.appendChild(circle);
+      }
+    }
+
+    function updatePaginationControls() {
+      const totalPages = Math.ceil(filteredEntries.length / pageSize) || 1;
+      
+      if (currentPage > totalPages) currentPage = totalPages;
+      if (currentPage < 1) currentPage = 1;
+      
+      document.getElementById('page-input').value = currentPage;
+      document.getElementById('total-pages').innerText = `of ${totalPages}`;
+    }
+
+    function handlePageSizeChange(e) {
+      pageSize = parseInt(e.target.value);
+      currentPage = 1;
+      updatePaginationControls();
+      renderGrid();
+    }
+
+    function handlePageInputChange(e) {
+      const val = parseInt(e.target.value);
+      const totalPages = Math.ceil(filteredEntries.length / pageSize) || 1;
+      if (!isNaN(val) && val >= 1 && val <= totalPages) {
+        currentPage = val;
+        renderGrid();
+      } else {
+        e.target.value = currentPage;
+      }
+    }
+
+    function goToPage(dir) {
+      const totalPages = Math.ceil(filteredEntries.length / pageSize) || 1;
+      if (dir === 'first') currentPage = 1;
+      else if (dir === 'prev' && currentPage > 1) currentPage--;
+      else if (dir === 'next' && currentPage < totalPages) currentPage++;
+      else if (dir === 'last') currentPage = totalPages;
+      
+      document.getElementById('page-input').value = currentPage;
+      renderGrid();
+    }
+
+    // Grid Rendering with High Performance
+    function renderGrid() {
+      const tbody = document.getElementById('log-tbody');
+      tbody.innerHTML = '';
+      selectedRowIndex = -1;
+      
+      if (filteredEntries.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" style="text-align: center; padding: 40px; color: var(--text-muted);">No log entries match the current filters.</td></tr>`;
+        return;
+      }
+      
+      const startIdx = (currentPage - 1) * pageSize;
+      const endIdx = Math.min(startIdx + pageSize, filteredEntries.length);
+      
+      const searchQuery = document.getElementById('search-input').value.trim();
+      const isRegex = document.getElementById('chk-regex').checked;
+      
+      const fragment = document.createDocumentFragment();
+      
+      for (let i = startIdx; i < endIdx; i++) {
+        const entry = filteredEntries[i];
+        const tr = document.createElement('tr');
+        tr.className = `row-${entry.severity.toLowerCase()}`;
+        tr.dataset.idx = i;
+        
+        tr.onclick = (e) => selectRow(tr, i);
+        
+        // Format Message highlights
+        let msgHtml = escapeHTML(entry.message);
+        if (searchQuery) {
+          msgHtml = highlightText(msgHtml, searchQuery, isRegex);
+        }
+        
+        tr.innerHTML = `
+          <td class="col-file" title="${entry.file}">${entry.file}</td>
+          <td class="col-line">${entry.lineNum}</td>
+          <td class="col-session">${entry.session}</td>
+          <td class="col-date">${entry.date}</td>
+          <td class="col-time">${entry.time}</td>
+          <td class="col-severity">${entry.severity}</td>
+          <td class="col-process" title="${entry.process}">${entry.process}</td>
+          <td class="col-proc">${entry.proc}</td>
+          <td class="col-component" title="${entry.component}">${entry.component}</td>
+          <td class="col-message">${msgHtml}</td>
+        `;
+        
+        fragment.appendChild(tr);
+      }
+      
+      tbody.appendChild(fragment);
+      
+      // Auto-scroll table viewport back to top
+      document.getElementById('grid-container').scrollTop = 0;
+    }
+
+    function selectRow(trEl, index) {
+      // Remove previous selection
+      const active = document.querySelector('tr.selected-row');
+      if (active) active.classList.remove('selected-row');
+      
+      trEl.classList.add('selected-row');
+      selectedRowIndex = index;
+    }
+
+    function escapeHTML(text) {
+      return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    function highlightText(text, search, isRegex) {
+      if (!search) return text;
+      try {
+        const pattern = isRegex ? search : search.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+        const regex = new RegExp(`(${pattern})`, 'gi');
+        return text.replace(regex, '<mark>$1</mark>');
+      } catch (err) {
+        return text; // Invalid regex fallback
+      }
+    }
+
+    // Filtering dropdown shortcuts
+    function toggleSeverityMenu(level) {
+      let checkbox;
+      if (level === 'DEBUG') checkbox = document.getElementById('chk-debug');
+      else if (level === 'INFO') checkbox = document.getElementById('chk-info');
+      else if (level === 'WARNING') checkbox = document.getElementById('chk-warn');
+      else if (level === 'ERROR') checkbox = document.getElementById('chk-error');
+      
+      if (checkbox) {
+        checkbox.checked = !checkbox.checked;
+        applyFilters();
+      }
+    }
+
+    function resetAllFilters() {
+      document.getElementById('chk-debug').checked = true;
+      document.getElementById('chk-info').checked = true;
+      document.getElementById('chk-warn').checked = true;
+      document.getElementById('chk-error').checked = true;
+      document.getElementById('search-input').value = '';
+      document.getElementById('chk-regex').checked = false;
+      applyFilters();
+    }
+
+    // Search input debouncer
+    function handleSearch(e) {
+      clearTimeout(searchTimeout);
+      searchTimeout = setTimeout(() => {
+        currentPage = 1;
+        applyFilters();
+      }, 150);
+    }
+
+    // Grid Column Sorting
+    function handleSort(column) {
+      if (sortColumn === column) {
+        sortAscending = !sortAscending;
+      } else {
+        sortColumn = column;
+        sortAscending = true;
+      }
+      
+      // Visual indicator on header
+      const headers = document.querySelectorAll('th');
+      headers.forEach(h => {
+        h.innerText = h.innerText.replace(/ [▲▼]/, ''); // Clear arrows
+      });
+      
+      const activeHeader = Array.from(headers).find(h => h.getAttribute('onclick').includes(column));
+      if (activeHeader) {
+        activeHeader.innerText += sortAscending ? ' ▲' : ' ▼';
+      }
+      
+      currentPage = 1;
+      applyFilters();
+    }
+
+    function sortData() {
+      filteredEntries.sort((a, b) => {
+        let valA = a[sortColumn];
+        let valB = b[sortColumn];
+        
+        // Handle numeric parsing
+        if (sortColumn === 'lineNum') {
+          valA = parseInt(valA);
+          valB = parseInt(valB);
+        } else {
+          valA = (valA || '').toString().toLowerCase();
+          valB = (valB || '').toString().toLowerCase();
+        }
+        
+        if (valA < valB) return sortAscending ? -1 : 1;
+        if (valA > valB) return sortAscending ? 1 : -1;
+        return 0;
+      });
+    }
+
+    // Stats Panel Toggle
+    function toggleStatsPanel(show) {
+      const panel = document.getElementById('stats-dashboard');
+      if (show) {
+        panel.classList.add('active');
+        renderTimelineChart();
+      } else {
+        panel.classList.remove('active');
+      }
+    }
+
+    // Loading State
+    function showLoading(show, message = "Processing...") {
+      const loader = document.getElementById('status-loader');
+      const msgEl = document.getElementById('status-message');
+      
+      if (show) {
+        loader.style.display = 'block';
+        msgEl.innerText = message;
+      } else {
+        loader.style.display = 'none';
+        msgEl.innerText = message;
+      }
+    }
+
+    // Find Navigation (F3 / Shift+F3)
+    let lastSearchIndex = -1;
+    function navigateSearch(dir) {
+      const searchQuery = document.getElementById('search-input').value.trim();
+      if (!searchQuery || filteredEntries.length === 0) return;
+      
+      let startIdx = selectedRowIndex;
+      if (startIdx === -1) {
+        startIdx = dir > 0 ? 0 : filteredEntries.length - 1;
+      } else {
+        startIdx += dir;
+      }
+      
+      // Circular search bounds
+      if (startIdx >= filteredEntries.length) startIdx = 0;
+      if (startIdx < 0) startIdx = filteredEntries.length - 1;
+      
+      // In paginated view, jump to the page containing this index
+      const targetPage = Math.floor(startIdx / pageSize) + 1;
+      if (targetPage !== currentPage) {
+        currentPage = targetPage;
+        updatePaginationControls();
+        renderGrid();
+      }
+      
+      // Find row element in DOM
+      const pageIndex = startIdx % pageSize;
+      const rows = document.getElementById('log-tbody').children;
+      if (rows[pageIndex]) {
+        selectRow(rows[pageIndex], startIdx);
+        rows[pageIndex].scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }
+
+    // Export Logs to CSV / JSON
+    function exportLogs(format) {
+      if (filteredEntries.length === 0) {
+        alert("No logs available to export.");
+        return;
+      }
+      
+      let content = "";
+      let filename = `exported_logs_${Date.now()}`;
+      
+      if (format === 'csv') {
+        filename += '.csv';
+        const headers = ["File", "Line", "Session", "Date", "Time", "Severity", "Process", "Proc", "Component", "Message"];
+        content += headers.join(',') + '\n';
+        
+        filteredEntries.forEach(e => {
+          const row = [
+            e.file,
+            e.lineNum,
+            e.session,
+            e.date,
+            e.time,
+            e.severity,
+            e.process,
+            e.proc,
+            e.component,
+            `"${e.message.replace(/"/g, '""')}"` // Escape double quotes
+          ];
+          content += row.join(',') + '\n';
+        });
+        
+      } else if (format === 'json') {
+        filename += '.json';
+        content = JSON.stringify(filteredEntries, null, 2);
+      }
+      
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    // Reset all log states and return to empty drop zone
+    function clearAllLogs() {
+      allLogEntries = [];
+      filteredEntries = [];
+      filesList = [];
+      currentSelectedFile = 'all';
+      selectedRowIndex = -1;
+      sortColumn = '';
+      sortAscending = true;
+      currentPage = 1;
+      
+      document.getElementById('search-input').value = '';
+      document.getElementById('chk-regex').checked = false;
+      document.getElementById('status-source').innerText = "No archive loaded";
+      document.getElementById('status-count').innerText = "0 log entries";
+      document.getElementById('status-message').innerText = "Ready";
+      document.getElementById('status-filter-state').innerText = "No Filters Active";
+      document.getElementById('page-input').value = 1;
+      document.getElementById('total-pages').innerText = "of 1";
+      document.getElementById('search-count').innerText = "";
+      
+      // Reset sidebar to initial drag-to-start message
+      document.getElementById('file-list').innerHTML = `
+        <div class="file-item active" onclick="selectFile('all')">📁 Combined Timeline</div>
+        <div style="padding:12px; color:var(--text-muted); text-align:center;">Drag a file to start</div>
+      `;
+      
+      // Reset grid to click-to-manually-open template
+      document.getElementById('log-tbody').innerHTML = `
+        <tr onclick="triggerFileInput()" style="cursor: pointer;" title="Click to open file browser">
+          <td colspan="10" style="text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px;">
+            <div style="display:flex; flex-direction:column; align-items:center; gap: 12px;">
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline>
+                <path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+              </svg>
+              <span>Drag and drop a .tgz file here, or click this area to select a file manually.</span>
+            </div>
+          </td>
+        </tr>
+      `;
+      
+      document.getElementById('stat-debug').innerText = "0";
+      document.getElementById('stat-info').innerText = "0";
+      document.getElementById('stat-warn').innerText = "0";
+      document.getElementById('stat-error').innerText = "0";
+      document.getElementById('timeline-chart').innerHTML = '';
+      
+      // Remove visual sorted indicator arrows on th elements
+      document.querySelectorAll('th').forEach(h => {
+        h.innerText = h.innerText.replace(/ [▲▼]/, '');
+      });
+    }
+  </script>
+</body>
+</html>
